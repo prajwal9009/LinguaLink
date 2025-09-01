@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Form - Speech Translator</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f9fafb;
+      margin: 0;
+      padding: 0;
+    }
+    h1 {
+      text-align: center;
+      background: #1e293b;
+      color: white;
+      padding: 15px;
+      margin: 0;
+    }
+    .container {
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+      gap: 20px;
+      height: calc(100vh - 70px);
+    }
+    .left, .right {
+      flex: 1;
+      border: 2px solid #333;
+      border-radius: 10px;
+      padding: 15px;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .right {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .box {
+      position: relative;
+      border: 1px solid #999;
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      border: none;
+      outline: none;
+      resize: none;
+      font-size: 14px;
+      font-family: inherit;
+      background: transparent;
+    }
+    .btns {
+      margin-top: 10px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+    }
+    .icon-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 20px;
+    }
+    .translate-btn {
+      padding: 5px 10px;
+      background: #1e293b;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .translate-btn:hover {
+      background: #334155;
+    }
+    input[type="file"] {
+      display: none;
+    }
+    .right img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 10px;
+    }
+
+    /* Loading dialog */
+    .loading-overlay {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.4);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+    }
+    .loading-box {
+      background: white;
+      padding: 20px 40px;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: bold;
+      color: #1e293b;
+      box-shadow: 0 0 15px rgba(0,0,0,0.2);
+    }
+
+    /* Audio Path message */
+    #audioPathMsg {
+      margin-top: 8px;
+      font-size: 13px;
+      font-weight: bold;
+      color: green;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>LinguaLink</h1>
+  <div class="container">
+    <!-- LEFT SIDE -->
+    <div class="left">
+      <!-- Static Text Box -->
+      <div class="box" style="border: 0rem;">
+        <textarea readonly><b>Speak freely, work safely—our LinguaLink translates your words into English instantly</b></textarea>
+      </div>
+
+      <!-- Problem Box -->
+      <div class="box">
+        <textarea id="problem" placeholder="Describe the Problem in Spanish...."></textarea>
+        <div class="btns">
+          <button class="translate-btn" id="translateProblemBtn">Translate</button>
+          <button class="icon-btn" id="micProblem">🎤</button>
+          <label for="fileProblem" class="icon-btn">📂</label>
+          <input type="file" id="fileProblem" accept="audio/*">
+        </div>
+      </div>
+
+      <!-- Solution Box -->
+      <div class="box">
+        <textarea id="solution" placeholder="English translation will appear here..." readonly></textarea>
+      </div>
+
+      <!-- Audio path message (only for mic recordings) -->
+      <p id="audioPathMsg"></p>
+    </div>
+
+    <!-- RIGHT SIDE (Image) -->
+    <div class="right">
+      <img src="static/your_image.png" alt="Right side image">
+    </div>
+  </div>
+
+  <!-- Loading Overlay -->
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="loading-box" id="loadingMessage">⏳ Processing...</div>
+  </div>
+
+<script>
+  const micProblem = document.getElementById("micProblem");
+  const fileProblem = document.getElementById("fileProblem");
+  const problemBox = document.getElementById("problem");
+  const solutionBox = document.getElementById("solution");
+  const translateProblemBtn = document.getElementById("translateProblemBtn");
+  const loadingOverlay = document.getElementById("loadingOverlay");
+  const loadingMessage = document.getElementById("loadingMessage");
+  const audioPathMsg = document.getElementById("audioPathMsg");
+
+  function toggleMic(btn, isListening) {
+    btn.textContent = isListening ? "⏹" : "🎤";
+  }
+
+  function showLoading(message) { 
+    loadingMessage.textContent = message;
+    loadingOverlay.style.display = "flex"; 
+  }
+  function hideLoading() { loadingOverlay.style.display = "none"; }
+
+  function clearAudioPathMsg() {
+    audioPathMsg.textContent = "";
+  }
+
+  async function typeWriterEffect(text, element, speed = 20) {
+    element.value = "";
+    for (let i = 0; i < text.length; i++) {
+      element.value += text.charAt(i);
+      await new Promise(r => setTimeout(r, speed));
+    }
+  }
+
+  async function handleManualTranslate() {
+    clearAudioPathMsg(); // clear audio path before action
+    const textToTranslate = problemBox.value.trim();
+    if (!textToTranslate) {
+      solutionBox.value = "⚠️ Please enter Spanish text first.";
+      return;
+    }
+    showLoading("⏳ Translating...");
+    try {
+      const response = await fetch("/translate-text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: textToTranslate })
+      });
+      const data = await response.json();
+      if (data.status === "success") {
+        hideLoading();
+        await Promise.all([
+          typeWriterEffect(textToTranslate, problemBox),
+          typeWriterEffect(data.translated_text, solutionBox)
+        ]);
+      } else {
+        hideLoading();
+        solutionBox.value = "⚠️ A network error occurred.";
+      }
+    } catch {
+      hideLoading();
+      solutionBox.value = "⚠️ Failed to connect to server.";
+    }
+  }
+
+  async function handleMicClick() {
+    clearAudioPathMsg(); // clear audio path before action
+    toggleMic(micProblem, true);
+    showLoading("🎤 Listening and translating...");
+    try {
+      const response = await fetch("/process-audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trigger: true })
+      });
+      const data = await response.json();
+      if (data.status === "success") {
+        hideLoading();
+        await Promise.all([
+          typeWriterEffect(data.original_text, problemBox),
+          typeWriterEffect(data.translated_text, solutionBox)
+        ]);
+        if (data.audio_path) {
+          audioPathMsg.textContent = `The audio file is saved to "${data.audio_path}"`;
+        }
+      } else {
+        hideLoading();
+        solutionBox.value = "⚠️ A network error occurred.";
+      }
+    } catch {
+      hideLoading();
+      solutionBox.value = "⚠️ Failed to connect to server.";
+    } finally {
+      toggleMic(micProblem, false);
+    }
+  }
+
+  async function handleFileUpload(file) {
+    clearAudioPathMsg(); // clear audio path before action
+    const formData = new FormData();
+    formData.append("audio_file", file);
+    showLoading("📂 Transcribing...");
+    try {
+      const response = await fetch("/audio-process", {
+        method: "POST",
+        body: formData
+      });
+      const data = await response.json();
+      if (data.status === "success") {
+        hideLoading();
+        await Promise.all([
+          typeWriterEffect(data.original_text, problemBox),
+          typeWriterEffect(data.translated_text, solutionBox)
+        ]);
+        // no audio path shown here
+      } else {
+        hideLoading();
+        solutionBox.value = "⚠️ A network error occurred.";
+      }
+    } catch {
+      hideLoading();
+      solutionBox.value = "⚠️ Failed to connect to server.";
+    }
+  }
+
+  micProblem.addEventListener("click", handleMicClick);
+  fileProblem.addEventListener("change", (e) => {
+    if (e.target.files.length > 0) handleFileUpload(e.target.files[0]);
+  });
+  translateProblemBtn.addEventListener("click", handleManualTranslate);
+</script>
+</body>
+</html>
